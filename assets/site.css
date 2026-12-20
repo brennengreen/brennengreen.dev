@@ -106,6 +106,50 @@ a:focus-visible {
   filter: blur(9px) saturate(1.15);
 }
 
+/* Give the masked copy half strength, taking its average light out of the original. */
+.spectrum:has(> .breeze) {
+  --breeze-strength: 0.5;
+}
+
+.spectrum > .spectrum-light {
+  opacity: calc(1 - 0.42 * var(--breeze-strength, 0));
+}
+
+.breeze {
+  --overscan: max(0px, 2vw - 24px);
+  position: absolute;
+  inset: calc(-48px - var(--overscan));
+  opacity: var(--breeze-strength, 0);
+  mix-blend-mode: plus-lighter;
+  -webkit-mask: url("#breeze-shutter");
+  mask: url("#breeze-shutter");
+}
+
+.breeze .spectrum-light {
+  inset: var(--overscan);
+}
+
+.breeze svg {
+  position: absolute;
+  inset: 0;
+}
+
+/* A center-weighted exposure blurs the mask along its path, not the beams. */
+.breeze image {
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: plus-lighter;
+  transform-origin: center;
+}
+
+.breeze image:nth-child(1) { --offset: -3s; opacity: 0.0625; }
+.breeze image:nth-child(2) { --offset: -2s; opacity: 0.125; }
+.breeze image:nth-child(3) { --offset: -1s; opacity: 0.1875; }
+.breeze image:nth-child(4) { --offset: 0s; opacity: 0.25; }
+.breeze image:nth-child(5) { --offset: 1s; opacity: 0.1875; }
+.breeze image:nth-child(6) { --offset: 2s; opacity: 0.125; }
+.breeze image:nth-child(7) { --offset: 3s; opacity: 0.0625; }
+
 .spectrum::before,
 .spectrum::after,
 .floor::before {
@@ -1125,6 +1169,12 @@ a:focus-visible {
   .streak-violet { --drift-time: 27s; --swell-time: 10s; --delay: -2s; }
   .streak-haze { --drift-time: 41s; --swell-time: 16s; --delay: -14s; }
 
+  .breeze image {
+    animation:
+      breeze-pan 18s ease-in-out calc(var(--offset) - 9s) infinite alternate,
+      breeze-roll 23s ease-in-out calc(var(--offset) - 6s) infinite alternate;
+  }
+
   .paper {
     animation: paper-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
@@ -1222,6 +1272,16 @@ a:focus-visible {
 @keyframes streak-swell {
   from { opacity: 0.66; }
   to { opacity: 1; }
+}
+
+@keyframes breeze-pan {
+  from { translate: -15px 5px; }
+  to { translate: 15px -5px; }
+}
+
+@keyframes breeze-roll {
+  from { rotate: -1.6deg; }
+  to { rotate: 1.6deg; }
 }
 
 @keyframes paper-in {
