@@ -45,7 +45,8 @@ html {
   background: var(--bg);
 }
 
-body::before {
+body::before,
+.glass-scene::before {
   content: "";
   position: fixed;
   inset: 0 0 auto;
@@ -267,6 +268,77 @@ a:focus-visible {
   scale: 1 -1;
   opacity: 0.3;
   filter: blur(28px);
+}
+
+/* The optional imprint sits behind the sheet. Only the glass refracts the light. */
+.print,
+.glass {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.print {
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+}
+
+.print-light {
+  opacity: 0.44;
+  mix-blend-mode: overlay;
+}
+
+.print-silver {
+  mix-blend-mode: screen;
+}
+
+.glass {
+  top: 0;
+  left: 0;
+  aspect-ratio: 1;
+}
+
+.glass-window {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  filter: url("#refraction");
+  -webkit-mask-image: radial-gradient(closest-side, #000 81%, transparent 99%);
+  mask-image: radial-gradient(closest-side, #000 81%, transparent 99%);
+}
+
+.glass-scene {
+  position: absolute;
+  background: var(--bg);
+}
+
+.glass-scene::before,
+.glass-scene .spectrum,
+.glass-scene .floor {
+  position: absolute;
+}
+
+.glass-scene .spectrum::before,
+.glass-scene .floor::before {
+  opacity: 0.018;
+}
+
+.glass::after {
+  --rim: radial-gradient(closest-side, transparent 29%, #0002 62%, transparent 73%,
+    #0003 78%, #000 80.3%, #0002 81.3%, transparent 85%, #0003 88%, transparent 89%);
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: rotate(var(--incidence, 0deg));
+  background:
+    radial-gradient(ellipse 12% 7% at 46% 10%, rgb(255 253 235 / 0.45), transparent),
+    conic-gradient(from -12deg, #fff5df38, #c5e4ff12 32deg, transparent 74deg,
+      transparent 129deg, #6376ef1f 158deg, #8ddaff61 179deg, #ffc0881f 196deg,
+      transparent 217deg, transparent 279deg, #ec988819 322deg, #fff5df38);
+  -webkit-mask-image: var(--rim);
+  mask-image: var(--rim);
 }
 
 /* The sheet: grit over coloured light, content on top. */
@@ -1175,6 +1247,10 @@ a:focus-visible {
       breeze-roll 23s ease-in-out calc(var(--offset) - 6s) infinite alternate;
   }
 
+  .print {
+    animation: print-drift 19s ease-in-out infinite alternate;
+  }
+
   .paper {
     animation: paper-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
@@ -1282,6 +1358,11 @@ a:focus-visible {
 @keyframes breeze-roll {
   from { rotate: -1.6deg; }
   to { rotate: 1.6deg; }
+}
+
+@keyframes print-drift {
+  from { transform: translate(-2px, 1px); }
+  to { transform: translate(2px, -1px); }
 }
 
 @keyframes paper-in {
