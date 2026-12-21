@@ -143,13 +143,13 @@ a:focus-visible {
   transform-origin: center;
 }
 
-.breeze image:nth-child(1) { --offset: -3s; opacity: 0.0625; }
-.breeze image:nth-child(2) { --offset: -2s; opacity: 0.125; }
-.breeze image:nth-child(3) { --offset: -1s; opacity: 0.1875; }
-.breeze image:nth-child(4) { --offset: 0s; opacity: 0.25; }
-.breeze image:nth-child(5) { --offset: 1s; opacity: 0.1875; }
-.breeze image:nth-child(6) { --offset: 2s; opacity: 0.125; }
-.breeze image:nth-child(7) { --offset: 3s; opacity: 0.0625; }
+.breeze image:nth-child(1) { --sample: -3; opacity: 0.0625; }
+.breeze image:nth-child(2) { --sample: -2; opacity: 0.125; }
+.breeze image:nth-child(3) { --sample: -1; opacity: 0.1875; }
+.breeze image:nth-child(4) { --sample: 0; opacity: 0.25; }
+.breeze image:nth-child(5) { --sample: 1; opacity: 0.1875; }
+.breeze image:nth-child(6) { --sample: 2; opacity: 0.125; }
+.breeze image:nth-child(7) { --sample: 3; opacity: 0.0625; }
 
 .spectrum::before,
 .spectrum::after,
@@ -304,6 +304,22 @@ a:focus-visible {
   inset: 0;
   overflow: hidden;
   filter: url("#refraction");
+}
+
+.glass-backdrop {
+  filter: none;
+  backdrop-filter: blur(1.5px) url("#refraction");
+}
+
+.glass-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.glass-window,
+.glass-ink {
   -webkit-mask-image: radial-gradient(closest-side, #000 81%, transparent 99%);
   mask-image: radial-gradient(closest-side, #000 81%, transparent 99%);
 }
@@ -324,14 +340,12 @@ a:focus-visible {
   opacity: 0.018;
 }
 
-.glass::after {
+.glass-rim {
   --rim: radial-gradient(closest-side, transparent 29%, #0002 62%, transparent 73%,
     #0003 78%, #000 80.3%, #0002 81.3%, transparent 85%, #0003 88%, transparent 89%);
-  content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  transform: rotate(var(--incidence, 0deg));
   background:
     radial-gradient(ellipse 12% 7% at 46% 10%, rgb(255 253 235 / 0.45), transparent),
     conic-gradient(from -12deg, #fff5df38, #c5e4ff12 32deg, transparent 74deg,
@@ -1241,10 +1255,23 @@ a:focus-visible {
   .streak-violet { --drift-time: 27s; --swell-time: 10s; --delay: -2s; }
   .streak-haze { --drift-time: 41s; --swell-time: 16s; --delay: -14s; }
 
+  /* Move the assembled exposure, not seven images inside a repainted SVG mask. */
   .breeze image {
+    translate: calc(var(--sample) * 1.8px) calc(var(--sample) * -0.6px);
+    rotate: calc(var(--sample) * 0.17deg);
+  }
+
+  .breeze {
     animation:
-      breeze-pan 18s ease-in-out calc(var(--offset) - 9s) infinite alternate,
-      breeze-roll 23s ease-in-out calc(var(--offset) - 6s) infinite alternate;
+      breeze-pan 18s ease-in-out -9s infinite alternate,
+      breeze-roll 23s ease-in-out -6s infinite alternate;
+  }
+
+  /* Undo the outer translation and rotation in reverse order to keep the two beams aligned. */
+  .breeze .spectrum-light {
+    animation:
+      breeze-unpan 18s ease-in-out -9s infinite alternate,
+      breeze-roll 23s ease-in-out -6s infinite alternate-reverse;
   }
 
   .print {
@@ -1353,6 +1380,11 @@ a:focus-visible {
 @keyframes breeze-pan {
   from { translate: -15px 5px; }
   to { translate: 15px -5px; }
+}
+
+@keyframes breeze-unpan {
+  from { transform: translate(15px, -5px); }
+  to { transform: translate(-15px, 5px); }
 }
 
 @keyframes breeze-roll {

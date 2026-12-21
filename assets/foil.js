@@ -1,21 +1,27 @@
 // Shift the sheet's foil with the mouse, like tilting a holo card. CSS ignores it under reduced motion.
 for (const paper of document.querySelectorAll('.paper')) {
-  let frame = 0;
+  const foil = paper.querySelector('.paper-foil');
+  if (!foil) continue;
+  let frame, x, y;
 
   paper.addEventListener('pointermove', (event) => {
     if (event.pointerType !== 'mouse') return;
-    cancelAnimationFrame(frame);
+    x = event.clientX;
+    y = event.clientY;
+    if (frame != null) return;
     frame = requestAnimationFrame(() => {
+      frame = null;
       const box = paper.getBoundingClientRect();
-      paper.style.setProperty('--foil-x', ((event.clientX - box.left) / box.width - 0.5).toFixed(3));
-      paper.style.setProperty('--foil-y', ((event.clientY - box.top) / box.height - 0.5).toFixed(3));
+      foil.style.setProperty('--foil-x', ((x - box.left) / box.width - 0.5).toFixed(3));
+      foil.style.setProperty('--foil-y', ((y - box.top) / box.height - 0.5).toFixed(3));
     });
   });
 
   paper.addEventListener('pointerleave', () => {
     cancelAnimationFrame(frame);
-    paper.style.removeProperty('--foil-x');
-    paper.style.removeProperty('--foil-y');
+    frame = null;
+    foil.style.removeProperty('--foil-x');
+    foil.style.removeProperty('--foil-y');
   });
 }
 
@@ -30,24 +36,14 @@ function imprint() {
 
   const light = document.createElement('canvas').getContext('2d');
   const silver = document.createElement('canvas').getContext('2d');
+  const ink = document.createElement('canvas').getContext('2d');
   const type = document.createElement('canvas').getContext('2d');
-  if (!light || !silver || !type) {
+  if (!light || !silver || !ink || !type) {
     console.warn('Canvas unavailable; leaving the prism unprinted.');
     return;
   }
 
-  light.canvas.className = 'print print-light';
-  silver.canvas.className = 'print print-silver';
   const layers = [light, silver];
-  for (const ctx of layers) ctx.canvas.setAttribute('aria-hidden', 'true');
-  floor.after(light.canvas, silver.canvas);
-  // An older cached stylesheet must not put the canvases in the document flow.
-  if (getComputedStyle(light.canvas).position !== 'fixed') {
-    for (const ctx of layers) ctx.canvas.remove();
-    console.warn('Imprint styles unavailable; leaving the prism unprinted.');
-    return;
-  }
-
   const motion = matchMedia('(prefers-reduced-motion: no-preference)');
   const keywords = [
     'rendering', 'lighting tools', 'openusd', 'scene composition', 'houdini', 'artist tools',
@@ -75,8 +71,16 @@ function imprint() {
   type.fillStyle = 'white';
   alphabet.forEach((char, i) => type.fillText(char, (i + 0.5) * cell, 28));
   const advance = type.measureText('M').width / 4 + 0.2;
-  const glyphs = [];
+  // Index the finished print in tiles. The lens only visits the tiles it covers.
+  const tileSize = 80;
+  const margin = 8;
+  const tiles = [];
+  let columns, rows;
   let width, height, unit, scale, radius;
+
+  function tileAt(value) {
+    return Math.floor((value + margin) / tileSize);
+  }
 
   function lettering(row, budget) {
     const core = ['game engines', 'godot / vfx', 'lighting', 'rendering'][row];
@@ -92,11 +96,14 @@ function imprint() {
   }
 
   function place(char, x, y, angle) {
-    if (char === ' ' || x < -8 || x > width + 8 || y < -8 || y > height + 8) return;
+    if (char === ' ' || x < -margin || x > width + margin || y < -margin || y > height + margin) return;
     const pressure = 0.74 + 0.13 * Math.sin(x / 101 + y / 67) + 0.12 * Math.cos(y / 131 - x / 54);
-    const glyph = {x, y, cos: Math.cos(angle), sin: Math.sin(angle), source: alphabet.indexOf(char) * cell, pressure};
-    glyphs.push(glyph);
-    draw(glyph);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const source = alphabet.indexOf(char) * cell;
+    tiles[tileAt(y) * columns + tileAt(x)].push({x, y, cos, sin, source, pressure});
+    light.setTransform(cos * scale, sin * scale, -sin * scale, cos * scale, x * scale, y * scale);
+    light.globalAlpha = pressure;
+    light.drawImage(type.canvas, source, 0, cell, cell, -5, -5, 10, 10);
   }
 
   // Follow arc length, not angle, to keep letters evenly spaced through tight turns.
@@ -202,97 +209,132 @@ function imprint() {
         <feComposite in="bent" in2="focus" operator="arithmetic" k1="1.3" k2="0.8" />
       </filter>
     </svg>
-    <div class="glass-window"><div class="glass-scene"></div></div>`;
+    <div class="glass-window"></div>
+    <div class="glass-rim"></div>`;
   const field = glass.querySelector('feImage');
   const refraction = glass.querySelector('feDisplacementMap');
-  const scene = glass.querySelector('.glass-scene');
-  const prism = spectrum.cloneNode(true);
-  prism.querySelector('.breeze svg')?.remove(); // Share the original Breeze shutter.
-  scene.append(prism, floor.cloneNode(true));
-  floor.after(glass);
+  const pane = glass.querySelector('.glass-window');
+  const rim = glass.querySelector('.glass-rim');
+  light.canvas.className = 'print print-light';
+  silver.canvas.className = 'print print-silver';
+  for (const ctx of layers) ctx.canvas.setAttribute('aria-hidden', 'true');
+  ink.canvas.className = 'glass-ink';
+  pane.after(ink.canvas);
+  floor.after(light.canvas, silver.canvas, glass);
+
+  // An older cached stylesheet must not put any canvas in the document flow.
+  if (getComputedStyle(light.canvas).position !== 'fixed' || getComputedStyle(ink.canvas).position !== 'absolute') {
+    for (const ctx of layers) ctx.canvas.remove();
+    glass.remove();
+    console.warn('Imprint styles unavailable; leaving the prism unprinted.');
+    return;
+  }
+
+  // WebKit accepts URL backdrop filters but doesn't render the displacement.
+  const supportsBackdrop = CSS.supports('backdrop-filter', 'blur(1.5px) url("#refraction")') &&
+    !CSS.supports('-webkit-backdrop-filter', 'blur(0)');
+  const scene = supportsBackdrop ? null : document.createElement('div');
+  if (!scene) {
+    pane.classList.add('glass-backdrop');
+  } else {
+    scene.className = 'glass-scene';
+    const prism = spectrum.cloneNode(true);
+    prism.querySelector('.breeze svg')?.remove(); // Share the original Breeze shutter.
+    scene.append(prism, floor.cloneNode(true));
+    pane.append(scene);
+  }
 
   const lens = {x: 0, y: 0, depth: 0};
   const target = {...lens};
   // The red/green channels of glass.webp invert this displacement; blue focuses light at the rim.
   const maxDepth = 1.55;
+  pane.hidden = true;
   const map = new Image();
   map.onload = () => {
     field.setAttribute('href', map.getAttribute('src'));
+    pane.hidden = !refraction.scale;
+    if (!pane.hidden && !glass.hidden && scene) syncScene();
     if (lens.depth) refract();
   };
   map.onerror = () => console.warn('Glass texture unavailable; magnifying only the imprint.');
   map.src = '/assets/glass.webp';
 
+  function syncScene() {
+    const start = spectrum.querySelector('.streak')?.getAnimations?.()[0]?.startTime;
+    if (start != null) {
+      for (const animation of scene.getAnimations({subtree: true})) animation.startTime = start;
+    }
+  }
+
   function refract() {
-    if (!lens.depth || !map.naturalWidth || !refraction.scale) {
+    if (!lens.depth) {
       glass.hidden = true;
       return;
     }
-    if (glass.hidden) {
-      // Keep the duplicate lights off when idle. Rejoin the existing animation on entry.
-      glass.hidden = false;
-      const start = spectrum.querySelector('.streak')?.getAnimations?.()[0]?.startTime;
-      if (start != null) {
-        for (const animation of scene.getAnimations({subtree: true})) animation.startTime = start;
-      }
-    }
     const rect = light.canvas.getBoundingClientRect();
-    const x = lens.x * unit + rect.left;
-    const y = lens.y * unit + rect.top;
+    if (glass.hidden) {
+      glass.hidden = false;
+      if (scene && !pane.hidden) syncScene();
+    }
+    const {x, y} = lens;
     const r = radius * unit;
     const strength = lens.depth / maxDepth;
-    refraction.scale.baseVal = r * strength / 2;
-    glass.style.opacity = strength;
+    const displacement = r * strength / 2;
+    if (!pane.hidden && refraction.scale.baseVal !== displacement) refraction.scale.baseVal = displacement;
+    // Fading the wrapper would isolate the backdrop filter from the rainbow.
+    pane.style.opacity = strength;
+    rim.style.opacity = strength;
+    ink.canvas.style.opacity = strength;
     glass.style.transform = `translate(${x - r}px, ${y - r}px)`;
-    scene.style.transform = `translate(${r - x}px, ${r - y}px)`;
-    glass.style.setProperty('--incidence', `${Math.atan2(rect.width * 0.45 - x, y + 120)}rad`);
+    if (scene) scene.style.transform = `translate(${r - x}px, ${r - y}px)`;
+    rim.style.transform = `rotate(${Math.atan2(rect.width * 0.45 - x, y + 120)}rad)`;
+    paint((x - rect.left) / unit, (y - rect.top) / unit);
   }
 
-  function draw({x, y, cos, sin, source, pressure}) {
-    const dx = x - lens.x, dy = y - lens.y;
-    const distance = lens.depth ? Math.hypot(dx, dy) : 0;
-    const falloff = Math.max(0, 1 - distance / radius);
+  function draw(glyph, cx, cy) {
+    const dx = glyph.x - cx, dy = glyph.y - cy;
+    const squared = dx * dx + dy * dy;
+    if (squared >= radius * radius) return;
+    const {cos, sin, source, pressure} = glyph;
+    const distance = Math.sqrt(squared);
+    const falloff = 1 - distance / radius;
     const swell = lens.depth * falloff ** 2;
     // Apply both the displacement and its local stretch to the glyph.
     const slope = distance ? -2 * lens.depth * falloff / (radius * distance) : 0;
     const xx = 1 + swell + slope * dx * dx;
     const yy = 1 + swell + slope * dy * dy;
     const xy = slope * dx * dy;
-    for (const ctx of layers) {
-      ctx.setTransform(
-        (xx * cos + xy * sin) * scale, (xy * cos + yy * sin) * scale,
-        (xy * cos - xx * sin) * scale, (yy * cos - xy * sin) * scale,
-        (x + dx * swell) * scale, (y + dy * swell) * scale,
-      );
-      ctx.globalAlpha = pressure * (ctx === light ? 1 : 0.06 + swell * (0.25 - 0.37 * dy / radius));
-      ctx.drawImage(type.canvas, source, 0, cell, cell, -5, -5, 10, 10);
-    }
+    ink.setTransform(
+      (xx * cos + xy * sin) * scale, (xy * cos + yy * sin) * scale,
+      (xy * cos - xx * sin) * scale, (yy * cos - xy * sin) * scale,
+      (radius + dx * (1 + swell)) * scale, (radius + dy * (1 + swell)) * scale,
+    );
+    ink.globalAlpha = pressure * (0.06 + swell * (0.25 - 0.37 * dy / radius));
+    ink.drawImage(type.canvas, source, 0, cell, cell, -5, -5, 10, 10);
   }
 
-  // Repaint only the old and new footprints of the lens.
-  function paint(left, top, right, bottom) {
-    const x0 = Math.floor(left * scale), y0 = Math.floor(top * scale);
-    const w = Math.ceil(right * scale) - x0, h = Math.ceil(bottom * scale) - y0;
-    for (const ctx of layers) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x0, y0, w, h);
-      ctx.clip();
-      ctx.clearRect(x0, y0, w, h);
+  // Never clear or upload the full-screen canvases while tracking a pointer.
+  function paint(cx, cy) {
+    ink.resetTransform();
+    ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
+    const left = Math.max(0, tileAt(cx - radius));
+    const right = Math.min(columns - 1, tileAt(cx + radius));
+    const top = Math.max(0, tileAt(cy - radius));
+    const bottom = Math.min(rows - 1, tileAt(cy + radius));
+    for (let row = top; row <= bottom; row++) {
+      for (let col = left; col <= right; col++) {
+        for (const glyph of tiles[row * columns + col]) draw(glyph, cx, cy);
+      }
     }
-    for (const glyph of glyphs) {
-      const {x, y} = glyph;
-      if (x >= left - 9 && x <= right + 9 && y >= top - 9 && y <= bottom + 9) draw(glyph);
-    }
-    for (const ctx of layers) ctx.restore();
   }
 
   let frame, last, release, resizeTimer, build;
   function move(now) {
-    const step = motion.matches ? 1 - Math.exp(-Math.max(0, now - last) / 70) : 1;
-    const {x, y} = lens;
+    const elapsed = Math.max(0, now - last);
     let moving = false;
     for (const key of ['x', 'y', 'depth']) {
+      // Follow the pointer more closely than the glass swells and recedes.
+      const step = motion.matches ? 1 - Math.exp(-elapsed / (key === 'depth' ? 70 : 38)) : 1;
       const diff = target[key] - lens[key];
       if (step === 1 || Math.abs(diff) < (key === 'depth' ? 0.002 : 0.1)) {
         lens[key] = target[key];
@@ -302,9 +344,6 @@ function imprint() {
       }
     }
     refract();
-    const pad = radius + 10;
-    paint(Math.min(x, lens.x) - pad, Math.min(y, lens.y) - pad,
-      Math.max(x, lens.x) + pad, Math.max(y, lens.y) + pad);
     last = now;
     frame = moving ? requestAnimationFrame(move) : null;
   }
@@ -326,9 +365,9 @@ function imprint() {
     if (!event.isPrimary) return;
     if (event.target !== page) return relax();
     clearTimeout(release);
-    const rect = light.canvas.getBoundingClientRect();
-    target.x = (event.clientX - rect.left) / unit;
-    target.y = (event.clientY - rect.top) / unit;
+    if (target.depth && target.x === event.clientX && target.y === event.clientY) return;
+    target.x = event.clientX;
+    target.y = event.clientY;
     if (!lens.depth) Object.assign(lens, {x: target.x, y: target.y});
     updateLens(maxDepth);
   }
@@ -352,15 +391,22 @@ function imprint() {
     field.setAttribute('width', diameter);
     field.setAttribute('height', diameter);
     glass.style.width = `${diameter}px`;
-    scene.style.width = `${document.documentElement.clientWidth}px`;
-    scene.style.height = `${document.documentElement.clientHeight}px`;
+    if (scene) {
+      scene.style.width = `${document.documentElement.clientWidth}px`;
+      scene.style.height = `${document.documentElement.clientHeight}px`;
+    }
+    ink.canvas.width = ink.canvas.height = Math.round(2 * radius * scale);
+    ink.imageSmoothingQuality = 'medium';
     for (const ctx of layers) {
       ctx.canvas.style.visibility = 'hidden';
       ctx.canvas.width = Math.round(width * scale);
       ctx.canvas.height = Math.round(height * scale);
       ctx.imageSmoothingQuality = 'medium';
     }
-    glyphs.length = 0;
+    columns = tileAt(width + margin) + 1;
+    rows = tileAt(height + margin) + 1;
+    tiles.length = columns * rows;
+    for (let i = 0; i < tiles.length; i++) tiles[i] = [];
     // Yield between ridges and reveal both layers together once the print is complete.
     const ridges = layout();
     function batch() {
@@ -372,6 +418,8 @@ function imprint() {
         }
       }
       build = null;
+      silver.globalAlpha = 0.06;
+      silver.drawImage(light.canvas, 0, 0);
       for (const ctx of layers) {
         ctx.resetTransform();
         ctx.canvas.style.visibility = '';
